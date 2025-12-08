@@ -9,6 +9,9 @@ start:
     mov sp, 0x7c00
     sti
 
+    ; save boot drive (DL contains BIOS drive number)
+    mov [BOOT_DRIVE], dl
+
     mov si, msg_boot
     call print_string
 
@@ -36,26 +39,37 @@ start:
     mov si, 1          ; starting LBA
     xor ax, ax
     mov es, ax         ; ES = 0x0000
-    mov bx, 0x8000     ; offset
+    mov di, 0x8000     ; destination offset in ES
 .next:
-    ; convert LBA (SI) -> CHS assuming 18 sec/track, 2 heads
+    ; compute LBA' = SI - 1
     mov ax, si
-    mov dx, 18
+    dec ax             ; AX = LBA-1
+    ; sector = (AX % 18) + 1
+    mov bx, 18
     xor dx, dx
-    div dx
+    div bx             ; AX = q1 = AX/18, DX = r = AX%18
     mov cl, dl
-    inc cl
+    inc cl             ; CL = sector
+    ; compute head = q % 2, cylinder = q / 2
+    ; AX currently holds q1
     mov bx, 2
     xor dx, dx
-    div bx
-    mov ch, al
-    mov dh, dl
+    div bx             ; AX = cylinder, DX = head
+    mov ch, al         ; cylinder
+    mov dh, dl         ; head
+    ; prepare registers for int13
     mov dl, [BOOT_DRIVE]
     mov ah, 0x02
     mov al, 1
+    ; set ES:BX to destination
+    mov bx, di
     int 0x13
     jc disk_error
-    add bx, 512
+    ; show progress '.'
+    mov si, dot_char
+    call print_string
+    ; advance destination
+    add di, 512
     inc si
     loop .next
 
@@ -87,6 +101,7 @@ msg_load db 'Loading stage2...',0x0d,0x0a,0
 msg_ok db 'Stage2 loaded!',0x0d,0x0a,0
 msg_err db 'Disk error!',0x0d,0x0a,0
 BOOT_DRIVE db 0
+dot_char db '.',0
 
 times 510-($-$$) db 0
 dw 0xAA55

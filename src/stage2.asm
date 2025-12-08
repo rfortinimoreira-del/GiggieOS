@@ -4,68 +4,83 @@ bits 16
 
 start:
     cli
+
     mov si, msg_stage2
     call print_string
 
-    ; Load kernel starting at LBA 10
-    mov bx, 0          ; offset within ES (in bytes)
+    ; set destination segment for kernel (0x1000:0000)
     mov ax, 0x1000
     mov es, ax
-    mov cx, 20         ; number of sectors to read (adjustable)
-    mov si, 10         ; starting LBA
-.read_loop:
-    ; Convert LBA (in SI) to CHS: use 18 sectors/track, 2 heads
-    mov ax, si
-    mov bx, 18
-    xor dx, dx
-    div bx             ; AX = q1, DX = r1
-    mov cl, dl
-    inc cl             ; sector = r1 + 1
-    mov bx, 2
-    xor dx, dx
-    div bx             ; AX = cylinder, DX = head
-    mov ch, al         ; cylinder
-    mov dh, dl         ; head
 
-    mov dl, [BOOT_DRIVE]
-    mov al, 1
-    mov ah, 0x02       ; BIOS read sector
-    mov bx, 0          ; ES:BX destination low
-    ; set ES:BX according to current bx offset
-    ; compute destination offset in BX (we use `bx` register later to increment)
-    ; BIOS will write to ES:BX (ES already set to 0x1000)
-    ; load destination pointer into BX via temp
-    mov si, bx         ; keep byte offset in SI temporarily (will be zero first)
+    mov bx, 0          ; destination offset within ES
+    mov di, 10         ; starting LBA
+    sect_count dw 20
+
+read_sector_loop:
+    ; compute CHS from LBA in DI
+    mov ax, di
+    xor dx, dx
+    mov bp, 18
+    div bp              ; AX = DI / 18 (quotient), DX = DI % 18 (remainder)
+    mov si, ax          ; SI = quotient
+
+    ; sector = remainder + 1
+    mov cl, dl
+    inc cl
+
+    ; head = SI % 2
+    mov ax, si
+    and ax, 1
+    mov dh, al          ; DH = head
+
+    ; cylinder = SI / 2
+    mov ax, si
+    shr ax, 1
+    mov ch, al          ; CH = cylinder low
+
+    ; prepare int13 registers
+
+    mov ah, 0x02        ; read sectors
+    mov al, 1           ; read 1 sector at a time
+
+    ; perform disk read to ES:BX
     int 0x13
     jc disk_error
 
-    ; advance destination offset by 512
-    add bx, 512
-    inc si
-    dec cx
-    jnz .read_loop
+    add bx, 512         ; advance destination offset
+    inc di              ; next LBA
+
+    dec word [sect_count]
+    jnz read_sector_loop
 
     mov si, msg_ok
     call print_string
-    jmp 0x1000:0
+
+    ; jump to kernel at 0x1000:0x0000
+    jmp 0x1000:0x0000
 
 disk_error:
     mov si, msg_err
     call print_string
     hlt
+    jmp $
 
+; simple print routine using BIOS teletype (int 0x10, AH=0x0E)
 print_string:
-    mov ah, 0x0e
-.nextc:
+    pusha
+.print_loop:
     lodsb
     cmp al, 0
-    je .done
+    je .print_done
+    mov ah, 0x0E
+    mov bh, 0
+    mov bl, 0x07
     int 0x10
-    jmp .nextc
-.done:
+    jmp .print_loop
+.print_done:
+    popa
     ret
 
 msg_stage2 db 'Stage2: loading kernel...',0x0d,0x0a,0
 msg_ok db 'Stage2: kernel loaded',0x0d,0x0a,0
 msg_err db 'Stage2: disk error!',0x0d,0x0a,0
-BOOT_DRIVE db 0
