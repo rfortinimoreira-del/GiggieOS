@@ -1,0 +1,10 @@
+eci; Fonte 8x8 ASCII (apenas A-Z, 0-9, pontuação básica, espaço)
+section .data
+glyphs:
+; Cada caractere: 8 bytes (8 linhas)
+; Exemplo: 'A'
+db 0x18,0x24,0x42,0x7E,0x42,0x42,0x42,0x00 ; A
+db 0x7C,0x42,0x42,0x7C,0x42,0x42,0x7C,0x00 ; B
+; ... (adicione todos os caracteres necessários)
+; Espaço
+; ...
